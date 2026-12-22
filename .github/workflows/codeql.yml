@@ -15,20 +15,20 @@ concurrency:
 jobs:
   analyze:
     name: Analyze
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       security-events: write
       contents: read
       actions: read
       packages: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       # Named, not detected: exactly the languages master's runs detected before Tuning added C++.
       # Detection would now add c-cpp here too, traced through this job's Gradle build, which
       # compiles the vendored Signalsmith headers four times over. Stash's own C++ gets its own
       # job below instead, without a build and without third_party.
-      - uses: github/codeql-action/init@v3
+      - uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with:
           languages: java-kotlin, javascript-typescript, python, actions
 
@@ -39,11 +39,11 @@ jobs:
 
       # The autobuild runs Gradle; CodeQL does not analyse Rust, so the Mornye library is not built for it
       # (the property is read as -Pstash.mornye=skip).
-      - uses: github/codeql-action/autobuild@v3
+      - uses: github/codeql-action/autobuild@107d1bed955603d0450c957e04541fd3660ec063 # v3
         env:
           GRADLE_OPTS: -Dorg.gradle.project.stash.mornye=skip
 
-      - uses: github/codeql-action/analyze@v3
+      - uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3
 
   # Stash's own C++: Tuning's JNI layer, its engine core and the core's host test. The vendored
   # Signalsmith headers (core/media/src/main/cpp/third_party) are upstream's code and left out.
@@ -52,21 +52,21 @@ jobs:
   # dropped from the SARIF before it is uploaded.
   analyze-cpp:
     name: Analyze C++
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       security-events: write
       contents: read
       actions: read
       packages: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
-      - uses: github/codeql-action/init@v3
+      - uses: github/codeql-action/init@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with:
           languages: c-cpp
           build-mode: none
 
-      - uses: github/codeql-action/analyze@v3
+      - uses: github/codeql-action/analyze@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with:
           category: /language:c-cpp
           upload: failure-only
@@ -92,7 +92,7 @@ jobs:
                   json.dump(sarif, f)
           EOF
 
-      - uses: github/codeql-action/upload-sarif@v3
+      - uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
         with:
           sarif_file: sarif-results
           category: /language:c-cpp

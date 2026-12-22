@@ -17,6 +17,8 @@ on:
 
 permissions:
   contents: write  # required to create the GitHub Release and upload assets
+  id-token: write  # required for build provenance attestation
+  attestations: write
 
 jobs:
   # Gate the release on all test sources compiling. Without this, a signed
@@ -25,21 +27,21 @@ jobs:
   # insurance (~a few minutes) against publishing an unverified build.
   verify-tests:
     name: Compile all unit tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Gradle cache
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
       - name: Fix gradlew permission
         run: chmod +x gradlew
@@ -55,22 +57,23 @@ jobs:
   build-release:
     name: Build and publish signed release
     needs: verify-tests  # no untested/uncompilable build ever ships
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
 
     steps:
       - name: Check out repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 0  # needed for changelog generation
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Gradle cache
-        uses: gradle/actions/setup-gradle@v6
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
       - name: Fix gradlew permission
         run: chmod +x gradlew
@@ -174,7 +177,7 @@ jobs:
 
       # The same file, uncompressed, as a workflow artifact for the next 90 days: handy from the run's page.
       - name: Keep the R8 mapping file
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: r8-mapping-${{ github.ref_name }}
           path: app/build/outputs/mapping/release/mapping.txt
@@ -203,8 +206,21 @@ jobs:
           # regardless of whether the build succeeded or failed.
           rm -f "$RUNNER_TEMP/stash-release.jks"
 
+      - name: Generate SHA256SUMS
+        id: sums
+        run: |
+          SUMS="$RUNNER_TEMP/SHA256SUMS"
+          (cd "$RUNNER_TEMP" && sha256sum "Stash.apk" "mapping-${{ github.ref_name }}.txt.gz") > "$SUMS"
+          echo "path=$SUMS" >> "$GITHUB_OUTPUT"
+          cat "$SUMS"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: ${{ steps.rename_apk.outputs.release_apk }}
+
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           name: Stash ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
@@ -216,6 +232,7 @@ jobs:
           files: |
             ${{ steps.rename_apk.outputs.release_apk }}
             ${{ steps.mapping.outputs.path }}
+            ${{ steps.sums.outputs.path }}
           body: |
             ${{ steps.tag_body.outputs.body }}
 
