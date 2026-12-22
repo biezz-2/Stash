@@ -68,11 +68,40 @@ interface SpotifyLibrary {
     /** Track search through the web player's own query; an empty list on any failure (never throws for a 429). */
     suspend fun searchTracksGraphQL(query: String, limit: Int = 10): List<SpotifyTrackCandidate>
 
-    /** Saves full `spotify:track:` [uris] to Liked Songs (the heart). Idempotent. */
+    /**
+     * Saves full Spotify [uris] to the library via the web player's
+     * `addToLibrary` mutation. Track URIs land in Liked Songs (the heart),
+     * album URIs in saved albums, artist URIs as followed artists — the
+     * mutation is URI-typed, not track-only. Idempotent.
+     */
     suspend fun addToLibrary(uris: List<String>): SpotifyLibraryWriteResult
 
-    /** Removes full `spotify:track:` [uris] from Liked Songs (un-heart). */
+    /** Removes full Spotify [uris] from the library (un-heart / unsave / unfollow). */
     suspend fun removeFromLibrary(uris: List<String>): SpotifyLibraryWriteResult
+
+    /** Saves album [albumId] (bare id or full `spotify:album:` URI) to saved albums. */
+    suspend fun saveAlbum(albumId: String): SpotifyLibraryWriteResult =
+        SpotifyLibraryUris.album(albumId)
+            ?.let { addToLibrary(listOf(it)) }
+            ?: SpotifyLibraryWriteResult.Failed("invalid album id")
+
+    /** Removes album [albumId] from saved albums. */
+    suspend fun unsaveAlbum(albumId: String): SpotifyLibraryWriteResult =
+        SpotifyLibraryUris.album(albumId)
+            ?.let { removeFromLibrary(listOf(it)) }
+            ?: SpotifyLibraryWriteResult.Failed("invalid album id")
+
+    /** Follows artist [artistId] (bare id or full `spotify:artist:` URI). */
+    suspend fun followArtist(artistId: String): SpotifyLibraryWriteResult =
+        SpotifyLibraryUris.artist(artistId)
+            ?.let { addToLibrary(listOf(it)) }
+            ?: SpotifyLibraryWriteResult.Failed("invalid artist id")
+
+    /** Unfollows artist [artistId]. */
+    suspend fun unfollowArtist(artistId: String): SpotifyLibraryWriteResult =
+        SpotifyLibraryUris.artist(artistId)
+            ?.let { removeFromLibrary(listOf(it)) }
+            ?: SpotifyLibraryWriteResult.Failed("invalid artist id")
 
     /** An artist's photos and monthly listeners, by exact [name] match; null when not signed in or none. */
     suspend fun getArtistVisuals(name: String): SpotifyArtistVisuals?
