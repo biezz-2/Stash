@@ -272,14 +272,14 @@ private fun FailedDownloadRowItem(
         }
 
         // Per-row actions
-        IconButton(onClick = onRetry, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = onRetry, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = Icons.Default.Refresh,
                 contentDescription = stringResource(R.string.sync_failed_downloads_cd_retry),
                 tint = MaterialTheme.colorScheme.primary,
             )
         }
-        IconButton(onClick = onBlock, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = onBlock, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = Icons.Default.Block,
                 contentDescription = stringResource(R.string.sync_failed_downloads_cd_block),

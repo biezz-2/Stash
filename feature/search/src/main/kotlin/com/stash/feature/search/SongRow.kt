@@ -366,7 +366,7 @@ fun SearchTrackMenu(
         val role = com.stash.core.ui.components.LocalListenTogetherRole.current
         val musicPages = LocalMusicPages.current
         var menuOpen by remember { mutableStateOf(false) }
-        IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(40.dp)) {
+        IconButton(onClick = { menuOpen = true }, modifier = Modifier.size(48.dp)) {
             Icon(
                 imageVector = Icons.Default.MoreVert,
                 contentDescription = "More actions",
@@ -381,19 +381,19 @@ fun SearchTrackMenu(
             )
             if (role.canQueue) {
                 DropdownMenuItem(
-                    text = { Text("Add to queue") },
+                    text = { Text(stringResource(R.string.search_track_add_to_queue)) },
                     leadingIcon = { Icon(Icons.Default.PlaylistAdd, contentDescription = null) },
                     onClick = { menuOpen = false; onAddToQueue() },
                 )
             }
             DropdownMenuItem(
-                text = { Text("Add to playlist") },
+                text = { Text(stringResource(R.string.search_track_add_to_playlist)) },
                 leadingIcon = { Icon(Icons.Default.PlaylistAddCheck, contentDescription = null) },
                 onClick = { menuOpen = false; onAddToPlaylist() },
             )
             if (role == com.stash.core.ui.components.ListenTogetherRole.NONE) {
                 DropdownMenuItem(
-                    text = { Text("Start radio") },
+                    text = { Text(stringResource(R.string.search_track_start_radio)) },
                     leadingIcon = { Icon(com.stash.core.ui.icons.RadioSignal.Icon, contentDescription = null) },
                     onClick = { menuOpen = false; onStartRadio() },
                 )

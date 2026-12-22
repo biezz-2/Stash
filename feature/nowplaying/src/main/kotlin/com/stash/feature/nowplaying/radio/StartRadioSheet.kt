@@ -248,7 +248,7 @@ private fun SeedChip(pick: RadioPick, onRemove: (() -> Unit)?) {
             modifier = Modifier.padding(start = 10.dp).widthIn(max = 170.dp),
         )
         if (onRemove != null) {
-            IconButton(onClick = onRemove, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = onRemove, modifier = Modifier.size(48.dp)) {
                 Icon(
                     Icons.Default.Close,
                     stringResource(R.string.radio_sheet_remove, pick.label),
@@ -406,7 +406,7 @@ private fun SearchField(query: String, onQuery: (String) -> Unit) {
             )
         }
         if (query.isNotEmpty()) {
-            IconButton(onClick = { onQuery("") }, modifier = Modifier.size(40.dp)) {
+            IconButton(onClick = { onQuery("") }, modifier = Modifier.size(48.dp)) {
                 Icon(Icons.Default.Close, stringResource(R.string.radio_sheet_search_clear), tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
             }
         }

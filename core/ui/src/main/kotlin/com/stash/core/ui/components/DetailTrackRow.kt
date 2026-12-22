@@ -204,7 +204,7 @@ fun DetailTrackRow(
         if (trailing != null) {
             trailing()
         } else if (!selectionActive && onMoreClick != null) {
-            IconButton(onClick = onMoreClick, modifier = Modifier.size(32.dp)) {
+            IconButton(onClick = onMoreClick, modifier = Modifier.size(48.dp)) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
                     contentDescription = "More options",

@@ -451,7 +451,7 @@ private fun RecentSearches(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
                 )
-                TextButton(onClick = onClearAll) { Text("Clear") }
+                TextButton(onClick = onClearAll) { Text(stringResource(R.string.search_clear)) }
             }
         }
         // By identity: two songs called "Intro" are two rows now, so the title alone would collide.
@@ -952,7 +952,7 @@ private fun ErrorMessage(message: String, onRetry: () -> Unit) {
             )
             Spacer(modifier = Modifier.height(8.dp))
             TextButton(onClick = onRetry) {
-                Text("Retry")
+                Text(stringResource(R.string.search_retry))
             }
         }
     }

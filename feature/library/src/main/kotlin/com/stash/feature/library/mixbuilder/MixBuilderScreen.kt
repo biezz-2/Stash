@@ -234,7 +234,7 @@ fun MixBuilderScreen(
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (state.isEditing) {
-                        IconButton(onClick = { renaming = true }, modifier = Modifier.size(36.dp)) {
+                        IconButton(onClick = { renaming = true }, modifier = Modifier.size(48.dp)) {
                             Icon(
                                 imageVector = Icons.Filled.Edit,
                                 contentDescription = "Rename",

@@ -48,4 +48,14 @@
          of its artist (the first one credited on a collaboration). -->
     <string name="search_track_view_album">View Album</string>
     <string name="search_track_view_artist">View Artist</string>
+    <!-- Song row menu: add the track to the playback queue. -->
+    <string name="search_track_add_to_queue">Add to queue</string>
+    <!-- Song row menu: add the track to a playlist. -->
+    <string name="search_track_add_to_playlist">Add to playlist</string>
+    <!-- Song row menu: start a radio mix from the track. -->
+    <string name="search_track_start_radio">Start radio</string>
+    <!-- Recent searches: clear the history. -->
+    <string name="search_clear">Clear</string>
+    <!-- Search error state: try again. -->
+    <string name="search_retry">Retry</string>
 </resources>

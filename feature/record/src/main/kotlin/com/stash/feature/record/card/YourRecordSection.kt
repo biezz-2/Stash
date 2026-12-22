@@ -427,7 +427,7 @@ private fun Faces(artists: List<String>, pictures: List<String?>) {
 @Composable
 private fun HideButton(onHide: () -> Unit, label: String = stringResource(R.string.record_invite_hide)) {
     Box(Modifier.fillMaxWidth().padding(4.dp), contentAlignment = Alignment.TopEnd) {
-        IconButton(onClick = onHide, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onHide, modifier = Modifier.size(48.dp)) {
             Icon(
                 Icons.Rounded.Close,
                 contentDescription = label,
