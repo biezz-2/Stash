@@ -199,6 +199,8 @@ class DownloadManager @Inject constructor(
     private val soundCloudDownloads: SoundCloudDownloads? = null,
     /** Keeps the cover a download embeds as the song's cover on the phone, with its file. */
     private val downloadedArt: com.stash.data.download.files.DownloadedArtRecorder? = null,
+    private val searchCache: com.stash.data.download.perf.SearchResultCache<List<YtDlpSearchResult>> =
+        com.stash.data.download.perf.SearchResultCache(),
 ) {
 
     // The extra buffer keeps intermediate tryEmit()s from being dropped whenever the
@@ -1170,6 +1172,20 @@ class DownloadManager @Inject constructor(
      * @return A [ResolveResult] with the best-matching YouTube URL, or null URL
      *         with the best rejected candidate's video ID if no match was accepted.
      */
+    /**
+     * yt-perf batch resolve for sync workers: unmapped tracks resolve in
+     * parallel (4) with artist|title dedup before entering download slots;
+     * tracks already carrying a youtubeId are skipped. Returns trackId -> URL.
+     */
+    suspend fun resolveTracksBatch(tracks: List<Track>): Map<Long, String?> {
+        val unmapped = tracks.filter { it.youtubeId.isNullOrBlank() }
+        val urls = com.stash.data.download.perf.resolveBatch(
+            unmapped, parallelism = 4,
+            keyOf = { "${it.artist.lowercase().trim()}|${it.title.lowercase().trim()}" },
+        ) { resolveUrl(it).url }
+        return unmapped.mapIndexed { index, track -> track.id to urls[index] }.toMap()
+    }
+
     private suspend fun resolveUrl(track: Track): ResolveResult {
         // If we already have a YouTube ID, use it directly — except for
         // YT-library-sourced tracks, which get canonicalized: the imported
@@ -1236,11 +1252,19 @@ class DownloadManager @Inject constructor(
         // ── Fallback: Track-level search strategies ──
         val strategies = buildSearchQueries(track)
         // Videos the player showed to be wrong (title or length), for every search below.
-        val playerRejected = mutableSetOf<String>()
+        // yt-perf: concurrent set, verification below runs in parallel.
+        val playerRejected: MutableSet<String> =
+            java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap<String, Boolean>())
 
         for (query in strategies) {
             if (query.isBlank()) continue
-            val results = searchExecutor.search(query, maxResults = 10).withVideoIds()
+            // yt-perf: identical queries across tracks/syncs hit the cache
+            // (positive 10 min, negative 2 min) instead of InnerTube again.
+            val (cacheHit, cachedResults) = searchCache.get(query)
+            val results = (if (cacheHit) cachedResults.orEmpty()
+                else searchExecutor.search(query, maxResults = 10)
+                    .also { searchCache.put(query, it.takeIf { r -> r.isNotEmpty() }) }
+                ).withVideoIds()
             if (results.isEmpty()) continue
 
             val scored = matchScorer.scoreResults(
@@ -1313,17 +1337,21 @@ class DownloadManager @Inject constructor(
         val candidates = aboveBar
             .filterNot { it.videoId in playerRejected }
             .take(MAX_VERIFIED_CANDIDATES_PER_QUERY)
-        for (candidate in candidates) {
-            val url = verifyMatch(
+        // yt-perf: verify up to 3 candidates in parallel, keep best-first
+        // semantics by taking the lowest-index pass.
+        val urls = com.stash.data.download.perf.resolveBatch(
+            candidates, parallelism = 3, keyOf = { it.videoId },
+        ) { candidate ->
+            verifyMatch(
                 track = track,
                 best = candidate,
                 query = query,
                 playerRejected = playerRejected,
                 requirePlayerCheck = candidate.videoId != topPick.videoId,
-            ) ?: continue
-            return VerifiedMatch(candidate, url)
+            )
         }
-        return null
+        val winner = candidates.indices.firstOrNull { urls[it] != null } ?: return null
+        return VerifiedMatch(candidates[winner], urls[winner]!!)
     }
 
     /**

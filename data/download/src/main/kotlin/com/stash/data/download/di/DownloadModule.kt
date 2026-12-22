@@ -4,8 +4,10 @@ import com.stash.core.data.prefs.QualityPreference
 import com.stash.core.data.sync.TrackDownloader
 import com.stash.data.download.TrackDownloaderImpl
 import com.stash.data.download.prefs.QualityPreferencesManager
+import com.stash.data.download.perf.StreamUrlCache
 import dagger.Binds
 import dagger.Module
+import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
@@ -43,6 +45,13 @@ abstract class DownloadModule {
     /** A saved file's missing album, year, track number and genre come from a public catalogue. */
     @Binds
     abstract fun bindExtraTagSource(impl: com.stash.data.download.files.CatalogueTags): com.stash.data.download.files.ExtraTagSource
+
+    companion object {
+        /** One stream-URL cache shared by preview, download and matching (yt-perf). */
+        @Provides
+        @Singleton
+        fun provideStreamUrlCache(): StreamUrlCache = StreamUrlCache()
+    }
 
     /** The one-time check for clips reads each FLAC's end through the file's own path or document. */
     @Binds

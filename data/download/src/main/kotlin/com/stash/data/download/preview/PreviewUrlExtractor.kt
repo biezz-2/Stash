@@ -6,6 +6,8 @@ import com.stash.core.auth.TokenManager
 import com.stash.core.model.YouTubeVideoId
 import com.stash.data.download.CookieFileWriter
 import com.stash.data.download.YtCookieFiles
+import com.stash.data.download.perf.StreamLane
+import com.stash.data.download.perf.StreamUrlCache
 import com.stash.data.download.ytdlp.YtDlpManager
 import com.stash.data.ytmusic.InnerTubeClient
 import com.yausername.youtubedl_android.YoutubeDL
@@ -84,6 +86,7 @@ class PreviewUrlExtractor @Inject constructor(
     private val tokenManager: TokenManager,
     private val innerTubeClient: InnerTubeClient,
     private val tailProbe: AudioUrlTailProbe,
+    private val streamUrlCache: StreamUrlCache = StreamUrlCache(),
 ) {
     /** Test-only injection point for race logic. Not wired in production. */
     internal interface TestHooks {
@@ -445,6 +448,8 @@ class PreviewUrlExtractor @Inject constructor(
      */
     suspend fun extractStreamUrl(videoId: String, allowYtDlp: Boolean = true, lowestQuality: Boolean = false): String {
         require(YouTubeVideoId.isValid(videoId)) { "not a YouTube video id" }
+        // yt-perf: a still-valid cached URL (TTL from its `expire`) skips extraction.
+        if (!lowestQuality) streamUrlCache.get(videoId)?.let { return it.url }
         return coalesce(coalesceKey(videoId, allowYtDlp, lowestQuality)) { doExtract(videoId, allowYtDlp, lowestQuality) }
     }
 
@@ -656,6 +661,7 @@ class PreviewUrlExtractor @Inject constructor(
                 return@withTimeout null
             }
             Log.d(TAG, "InnerTube: SUCCESS videoId=$videoId via ${stream.variant} urlLen=${stream.url.length}")
+            streamUrlCache.put(videoId, stream.url, StreamLane.INNERTUBE, observedCodec(videoId))
             stream.url
         }
     }
@@ -769,6 +775,7 @@ class PreviewUrlExtractor @Inject constructor(
                     if (tailProbe.servesFullFile(stream.url, stream.sizeBytes)) {
                         Log.i(TAG, "yt-dlp: $client served a full-file URL for $videoId")
                         FastClientBench.succeeded(client)
+                        streamUrlCache.put(videoId, stream.url, StreamLane.YTDLP, observedCodec(videoId))
                         return@withContext stream.url
                     }
                     Log.i(TAG, "yt-dlp: $client URL failed the tail probe for $videoId — next client")

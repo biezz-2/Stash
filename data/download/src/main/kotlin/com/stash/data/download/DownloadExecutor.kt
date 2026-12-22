@@ -5,6 +5,9 @@ import android.util.Log
 import com.stash.core.auth.TokenManager
 import com.stash.data.download.files.WebmAudioRemuxer
 import com.stash.data.download.preview.FastClientBench
+import com.stash.data.download.perf.StreamUrlCache
+import com.stash.data.download.perf.YtFailure
+import com.stash.data.download.perf.YtRetryPolicy
 import com.stash.data.download.preview.PreviewUrlExtractor
 import com.stash.data.download.ytdlp.YtDlpManager
 import com.yausername.youtubedl_android.YoutubeDL
@@ -55,6 +58,8 @@ class DownloadExecutor @Inject constructor(
     @ApplicationContext private val context: Context,
     private val tokenManager: TokenManager,
     private val webmRemuxer: WebmAudioRemuxer,
+    private val streamUrlCache: StreamUrlCache = StreamUrlCache(),
+    private val httpClient: okhttp3.OkHttpClient = okhttp3.OkHttpClient(),
 ) {
     companion object {
         private const val TAG = "StashDL"
@@ -148,6 +153,21 @@ class DownloadExecutor @Inject constructor(
         }
         deleteStaleOutputs(outputDir, filename)
 
+        // yt-perf: a yt-dlp-lane URL cached by streaming/preview downloads
+        // directly, skipping re-extraction. InnerTube-lane URLs are refused
+        // by getForDownload (PO-token-gated). Any failure invalidates the
+        // entry and falls through to the normal yt-dlp path below.
+        val videoId = Regex("[?&]v=([A-Za-z0-9_-]{11})").find(url)?.groupValues?.get(1)
+            ?: Regex("youtu\\.be/([A-Za-z0-9_-]{11})").find(url)?.groupValues?.get(1)
+        if (videoId != null) {
+            streamUrlCache.getForDownload(videoId)?.let { cached ->
+                val direct = downloadDirect(cached.url, outputDir, filename, cached.codec, onProgress)
+                if (direct is DownloadResult.Success) return@withContext direct
+                streamUrlCache.invalidate(videoId)
+                deleteStaleOutputs(outputDir, filename)
+            }
+        }
+
         // Gate on a freshened (latest-nightly) yt-dlp + warmed EJS solver
         // before the first download in a session. YouTube's signature /
         // n-challenge changes land in nightly well before stable, so running
@@ -204,7 +224,10 @@ class DownloadExecutor @Inject constructor(
             val failedFast = mutableListOf<String>()
             PreviewUrlExtractor.fastClientsNow()
                 .firstNotNullOfOrNull { client ->
-                    runYtDlp(url, outputDir, outputTemplate, filename, qualityArgs, cookiePath, client, onProgress)
+                    // yt-perf: retry only TRANSIENT failures in this slot;
+                    // RATE_LIMITED/PERMANENT/FORMAT_GATED move on at once so
+                    // 8 slots never hammer a bot-check together.
+                    runYtDlpClassified(url, outputDir, outputTemplate, filename, qualityArgs, cookiePath, client, onProgress)
                         .takeIf { it is DownloadResult.Success }
                         ?.also { FastClientBench.succeeded(client) }
                         ?: run { failedFast += client; null }
@@ -213,6 +236,73 @@ class DownloadExecutor @Inject constructor(
                     .also { if (it is DownloadResult.Success) failedFast.forEach(FastClientBench::failed) }
         } finally {
             if (cookieFile.exists()) cookieFile.delete()
+        }
+    }
+
+    /** Direct HTTP download of a cached stream URL to `<filename>.<ext>`. */
+    private fun downloadDirect(
+        streamUrl: String,
+        outputDir: File,
+        filename: String,
+        codec: String?,
+        onProgress: (Float) -> Unit,
+    ): DownloadResult {
+        val ext = if (codec?.contains("aac") == true || codec?.contains("mp4a") == true) "m4a" else "webm"
+        val part = File(outputDir, "$filename.$ext.part")
+        val target = File(outputDir, "$filename.$ext")
+        return try {
+            val request = okhttp3.Request.Builder().url(streamUrl).build()
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return DownloadResult.Error("cached URL HTTP ${response.code}")
+                val body = response.body ?: return DownloadResult.Error("cached URL empty body")
+                val total = body.contentLength()
+                body.byteStream().use { input ->
+                    part.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var written = 0L
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            output.write(buffer, 0, read)
+                            written += read
+                            if (total > 0) onProgress((written.toFloat() / total).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+            }
+            if (part.length() <= 0L) return DownloadResult.Error("cached URL wrote no bytes")
+            if (!part.renameTo(target)) return DownloadResult.Error("cached URL rename failed")
+            onProgress(1f)
+            DownloadResult.Success(webmRemuxer.toOpusIfWebm(target))
+        } catch (e: Exception) {
+            part.delete()
+            DownloadResult.Error(e.message ?: "cached URL download failed", e)
+        }
+    }
+
+    /** [runYtDlp] with yt-perf classified retry: TRANSIENT only, capped. */
+    private suspend fun runYtDlpClassified(
+        url: String,
+        outputDir: File,
+        outputTemplate: String,
+        filename: String,
+        qualityArgs: List<String>,
+        cookiePath: String?,
+        playerClient: String?,
+        onProgress: (Float) -> Unit,
+    ): DownloadResult {
+        var attempt = 1
+        while (true) {
+            val result = runYtDlp(url, outputDir, outputTemplate, filename, qualityArgs, cookiePath, playerClient, onProgress)
+            val message = when (result) {
+                is DownloadResult.YtDlpError -> result.message
+                is DownloadResult.Error -> result.message
+                else -> return result
+            }
+            val failure = YtRetryPolicy.classify(message)
+            if (failure != YtFailure.TRANSIENT || attempt >= YtRetryPolicy.maxAttempts(failure)) return result
+            kotlinx.coroutines.delay(YtRetryPolicy.backoffMs(failure, attempt))
+            attempt++
         }
     }
 
