@@ -74,6 +74,19 @@ interface SpotifyLibrary {
     /** Removes full `spotify:track:` [uris] from Liked Songs (un-heart). */
     suspend fun removeFromLibrary(uris: List<String>): SpotifyLibraryWriteResult
 
+    /**
+     * Creates a private playlist named [name] in the acting (main) account.
+     * Web-player GraphQL mutation, same token/hash-rotation machinery as
+     * [addToLibrary]. Extra (read-only) accounts must not call this.
+     */
+    suspend fun createPlaylist(name: String, description: String = "Exported from Stash"): SpotifyCreatePlaylistResult
+
+    /** Adds full `spotify:track:` [uris] to playlist [playlistUri], in order. Chunk at 100. */
+    suspend fun addTracksToPlaylist(playlistUri: String, uris: List<String>): SpotifyLibraryWriteResult
+
+    /** Removes full `spotify:track:` [uris] from playlist [playlistUri] (all occurrences). */
+    suspend fun removeTracksFromPlaylist(playlistUri: String, uris: List<String>): SpotifyLibraryWriteResult
+
     /** An artist's photos and monthly listeners, by exact [name] match; null when not signed in or none. */
     suspend fun getArtistVisuals(name: String): SpotifyArtistVisuals?
 

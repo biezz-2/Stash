@@ -24,3 +24,11 @@ sealed interface SpotifyLibraryWriteResult {
     /** Any other failure — [message] is best-effort diagnostics. */
     data class Failed(val message: String) : SpotifyLibraryWriteResult
 }
+
+/** Outcome of creating a playlist; carries the new `spotify:playlist:` URI. */
+sealed interface SpotifyCreatePlaylistResult {
+    data class Created(val playlistUri: String) : SpotifyCreatePlaylistResult
+    data class RateLimited(val retryAfterSeconds: Int?) : SpotifyCreatePlaylistResult
+    data object AuthFailed : SpotifyCreatePlaylistResult
+    data class Failed(val message: String) : SpotifyCreatePlaylistResult
+}

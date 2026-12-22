@@ -1409,6 +1409,29 @@ class SpotifyApiClient @Inject constructor(
     override suspend fun removeFromLibrary(uris: List<String>): SpotifyLibraryWriteResult =
         mutateLibrary("removeFromLibrary", uris)
 
+    // ── Playlist writes (Share > Add to Spotify) ─────────────────────
+    // TODO(capture): operation names + variable shapes + seed hashes must be
+    // captured from the live web player before this ships, exactly as
+    // HASH_LIBRARY_MUTATION was. The transport below reuses
+    // postLibraryMutation's auth, client-token, 429/401 and
+    // PersistedQueryNotFound handling; only variables differ per operation.
+    // Expected web-player operations (verify on capture):
+    //   createPlaylist  variables: { name, description, public: false }
+    //                   response: data.createPlaylist.uri (spotify:playlist:…)
+    //   addToPlaylist   variables: { playlistUri, uris: [spotify:track:…] }
+    //   removeFromPlaylist variables: { playlistUri, uris: [...] }
+    // Until captured, these return Failed rather than guessing a payload
+    // against the user's account.
+
+    override suspend fun createPlaylist(name: String, description: String): SpotifyCreatePlaylistResult =
+        SpotifyCreatePlaylistResult.Failed("playlist mutation not captured yet")
+
+    override suspend fun addTracksToPlaylist(playlistUri: String, uris: List<String>): SpotifyLibraryWriteResult =
+        SpotifyLibraryWriteResult.Failed("playlist mutation not captured yet")
+
+    override suspend fun removeTracksFromPlaylist(playlistUri: String, uris: List<String>): SpotifyLibraryWriteResult =
+        SpotifyLibraryWriteResult.Failed("playlist mutation not captured yet")
+
     /** Seeded hash, swapped for a re-scraped one after a PersistedQueryNotFound. */
     @Volatile
     private var libraryMutationHash: String = SpotifyAuthConfig.HASH_LIBRARY_MUTATION
