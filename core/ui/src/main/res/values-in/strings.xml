@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="listen_suggest_to">Usulkan ke %1$s</string>
+    <string name="listen_suggest_to_host">Usulkan ke host</string>
+    <string name="listen_request">Minta</string>
+    <string name="vote_up">Vote naik</string>
+    <string name="vote_down">Vote turun</string>
+    <plurals name="votes">
+        <item quantity="one">%d vote</item>
+        <item quantity="other">%d vote</item>
+    </plurals>
+    <string name="vote_listen_first">Dengarkan dulu</string>
+    <string name="mode_online_caption">Streaming dan putar unduhan</string>
+    <string name="mode_offline_caption">Hanya unduhan</string>
+    <string name="mode_online">Online</string>
+    <string name="mode_offline">Offline</string>
+    <string name="mode_cd_online">Online. Lagu yang belum diunduh akan di-streaming</string>
+    <string name="mode_cd_offline">Offline. Hanya lagu yang sudah diunduh yang diputar</string>
+    <string name="mode_cd_change">Ubah mode</string>
+    <string name="track_options_view_album">Lihat Album</string>
+    <string name="track_options_view_artist">Lihat Artis</string>
+</resources>
