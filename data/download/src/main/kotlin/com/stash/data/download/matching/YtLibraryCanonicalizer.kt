@@ -99,7 +99,7 @@ class YtLibraryCanonicalizer @Inject constructor(
             targetAlbum = track.album,
             targetExplicit = track.explicit,
         )
-        val best = matchScorer.bestMatch(scored) ?: run {
+        val best = matchScorer.bestMatch(scored, track.title) ?: run {
             Log.d(
                 TAG,
                 "canonicalize: no candidate above threshold for '${track.title}' " +

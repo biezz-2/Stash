@@ -1219,7 +1219,7 @@ class DownloadManager @Inject constructor(
                     targetAlbum = track.album,
                     targetExplicit = track.explicit,
                 )
-                val best = matchScorer.bestMatch(scored)
+                val best = matchScorer.bestMatch(scored, track.title)
                 // The URL is built from the row's checked id, not taken from the row.
                 val albumUrl = best?.let { YouTubeVideoId.watchUrl(it.videoId) }
                 if (best != null && albumUrl != null) {
@@ -1252,7 +1252,7 @@ class DownloadManager @Inject constructor(
                 targetExplicit = track.explicit,
             )
 
-            val best = matchScorer.bestMatch(scored) ?: continue
+            val best = matchScorer.bestMatch(scored, track.title) ?: continue
             val verified = firstVerifiedMatch(track, scored, query, playerRejected)
             if (verified != null) {
                 persistMatchMetadata(track, verified.match)
@@ -1274,7 +1274,7 @@ class DownloadManager @Inject constructor(
                 targetAlbum = track.album,
                 targetExplicit = track.explicit,
             )
-            val best = matchScorer.bestMatch(scored)
+            val best = matchScorer.bestMatch(scored, track.title)
             if (best != null) {
                 val verified = firstVerifiedMatch(track, scored, ytDlpQuery, playerRejected)
                 if (verified != null) {

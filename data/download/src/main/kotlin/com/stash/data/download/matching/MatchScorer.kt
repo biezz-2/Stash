@@ -85,7 +85,17 @@ class MatchScorer @Inject constructor(
          * it only reorders candidates already within 0.03 of each other.
          */
         const val EXPLICIT_MATCH_BONUS = 0.03f
+
+        /** #924: short/generic titles ("Don't", "Home") need a higher bar. */
+        const val AMBIGUOUS_AUTO_ACCEPT_THRESHOLD = 0.75f
+        const val AMBIGUOUS_MARGIN = 0.05f
+        const val GENERIC_TITLE_MAX_TOKENS = 2
+        const val GENERIC_ARTIST_MIN = 0.65f
+        const val ALBUM_MISMATCH_PENALTY = 0.15f
     }
+
+    fun isGenericTitle(title: String): Boolean =
+        looseTokens(trackMatcher.canonicalTitle(title)).size in 1..GENERIC_TITLE_MAX_TOKENS
 
     /**
      * Hard duration gate. Returns `false` iff both target and candidate
@@ -153,10 +163,18 @@ class MatchScorer @Inject constructor(
                     topicBonus + albumBonus + videoTypeAdjustment -
                     penalty - uploaderPenalty
                 ).coerceAtLeast(0f)
-            val finalScore = applyExplicitAdjustment(
+            val explicitScore = applyExplicitAdjustment(
                 baseScore,
                 computeExplicitAdjustment(targetExplicit, result.title, result.explicit),
             )
+            // #924 hard artist gate: a generic title must not auto-accept on
+            // title+duration+popularity+Topic/ATV bonuses when the artist is
+            // wrong. Artist-in-title credit alone is not enough here.
+            val uploaderArtistScore = computeArtistScore(targetArtist, result.uploader)
+            val finalScore = if (isGenericTitle(targetTitle) &&
+                uploaderArtistScore < GENERIC_ARTIST_MIN &&
+                !artistPartMatches(targetArtist, result.uploader)
+            ) minOf(explicitScore, REJECT_THRESHOLD - 0.01f) else explicitScore
 
             Log.d("MatchScorer", "  ${result.title} by ${result.uploader} (album=${result.album ?: "?"}, mvt=${result.musicVideoType}, badge=${result.explicit}) | " +
                 "title=%.2f art=%.2f dur=%.2f pop=%.2f topic=%.2f alb=%.2f vt=%+.2f pen=%.2f uplPen=%.2f xpl=%+.2f → %.2f".format(
@@ -186,7 +204,14 @@ class MatchScorer @Inject constructor(
      * @param results Scored and sorted match results.
      * @return The top result if its score is high enough, null otherwise.
      */
-    fun bestMatch(results: List<MatchResult>): MatchResult? {
+    fun bestMatch(results: List<MatchResult>, targetTitle: String = ""): MatchResult? {
+        if (isGenericTitle(targetTitle)) {
+            val best = results.firstOrNull() ?: return null
+            val second = results.getOrNull(1)
+            if (best.matchScore < AMBIGUOUS_AUTO_ACCEPT_THRESHOLD) return null
+            if (second != null && best.matchScore - second.matchScore < AMBIGUOUS_MARGIN) return null
+            return best
+        }
         val best = results.firstOrNull()
         if (best != null && best.matchScore < AUTO_ACCEPT_THRESHOLD) {
             // Only the numbers go through format(): a title can hold a "%".
@@ -528,6 +553,7 @@ class MatchScorer @Inject constructor(
             val similarity = trackMatcher.jaroWinklerSimilarity(target, candidate).toFloat()
             if (similarity >= 0.8f) return 0.15f  // Strong album match
             if (similarity >= 0.6f) return 0.08f  // Partial album match
+            if (similarity < 0.4f) return -ALBUM_MISMATCH_PENALTY // #924 wrong album
         }
 
         // Check if album name appears in the video title
