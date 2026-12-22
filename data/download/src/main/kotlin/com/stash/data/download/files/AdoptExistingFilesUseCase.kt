@@ -13,7 +13,13 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /** Outcome of an adoption pass, for the Verify summary line. */
-data class AdoptionResult(val scanned: Int, val adopted: Int)
+data class AdoptionResult(
+    val scanned: Int,
+    val adopted: Int,
+    val reason: AdoptionSkipReason? = null,
+)
+
+enum class AdoptionSkipReason { NO_CANDIDATES, TREE_INACCESSIBLE }
 
 /**
  * The "recognize files already on disk" pass the tester asked for: for
@@ -47,12 +53,21 @@ class AdoptExistingFilesUseCase @Inject constructor(
 ) {
     suspend fun adopt(): AdoptionResult {
         val candidates = trackDao.getAdoptionCandidates()
-        if (candidates.isEmpty()) return AdoptionResult(scanned = 0, adopted = 0)
+        if (candidates.isEmpty()) {
+            return AdoptionResult(scanned = 0, adopted = 0, reason = AdoptionSkipReason.NO_CANDIDATES)
+        }
 
         // One tree walk total, instead of one per candidate. If there's no
         // external SAF tree configured, there's nothing to adopt from.
-        val index = fileOrganizer.buildSafIndex()
-            ?: return AdoptionResult(scanned = candidates.size, adopted = 0)
+        val index = when (val result = fileOrganizer.buildAdoptionIndex()) {
+            is FileOrganizer.AdoptionIndexResult.Ready -> result.index
+            FileOrganizer.AdoptionIndexResult.TreeInaccessible ->
+                return AdoptionResult(
+                    scanned = candidates.size,
+                    adopted = 0,
+                    reason = AdoptionSkipReason.TREE_INACCESSIBLE,
+                )
+        }
 
         // Matching against the in-memory index is cheap CPU work with no
         // further IPC, so a modest concurrency limit is mainly to keep the
@@ -75,13 +90,13 @@ class AdoptExistingFilesUseCase @Inject constructor(
     }
 
     /** Resolves and adopts a single candidate. Returns true if it was adopted. */
-    private suspend fun adoptOne(index: FileOrganizer.SafIndex, c: TrackAdoptionCandidate): Boolean {
+    private suspend fun adoptOne(index: FileOrganizer.LibraryFileIndex, c: TrackAdoptionCandidate): Boolean {
         // Layout-aware lookup (#198/#104): probe the current structure first,
         // then legacy locations, so files downloaded under an earlier layout
         // (or before the user reorganized) are still recognized instead of
         // being queued for a redundant network download.
         val playlistName = runCatching { trackDao.getFirstPlaylistNameForTrack(c.id) }.getOrNull()
-        val match = fileOrganizer.resolveInIndex(
+        val match = fileOrganizer.resolveInLibraryIndex(
             index = index,
             layout = fileOrganizer.currentLayout(),
             artist = c.artist,
@@ -92,15 +107,15 @@ class AdoptExistingFilesUseCase @Inject constructor(
 
         trackDao.markAsDownloaded(
             trackId = c.id,
-            filePath = match.uri.toString(),
-            fileSizeBytes = match.length(),
+            filePath = match.path,
+            fileSizeBytes = match.length,
         )
 
         // Best-effort format stamp from the file extension — quality_kbps
         // stays 0 (unknown) since a bare SAF listing carries no bitrate;
         // QualityInfoBackfillWorker / the format backfill pick it up later
         // exactly like any other legacy row missing that metadata.
-        val ext = match.name?.substringAfterLast('.', "")?.lowercase()
+        val ext = match.name.substringAfterLast('.', "").lowercase()
         if (!ext.isNullOrBlank()) {
             runCatching { trackDao.setFormatAndQuality(c.id, ext, 0) }
         }

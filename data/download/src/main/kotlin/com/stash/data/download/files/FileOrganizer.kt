@@ -318,6 +318,57 @@ class FileOrganizer @Inject constructor(
         return SafIndex(byDirKey, byFileName, documentUris)
     }
 
+    /** One file in a [LibraryFileIndex]: display name, stored path, size. */
+    data class IndexedLibraryFile(val name: String, val path: String, val length: Long)
+
+    /**
+     * Storage-agnostic twin of [SafIndex] for adoption: same dirKey /
+     * filename keying, but entries are plain paths so the internal
+     * library (java.io.File) and a SAF tree share one matcher (#1120).
+     */
+    class LibraryFileIndex(
+        val byDirKey: Map<String, Map<String, IndexedLibraryFile>>,
+        val byFileName: Map<String, List<IndexedLibraryFile>>,
+    )
+
+    /** Why an adoption index could not be built, or the index itself. */
+    sealed interface AdoptionIndexResult {
+        data class Ready(val index: LibraryFileIndex, val internal: Boolean) : AdoptionIndexResult
+        /** A SAF tree is configured but its grant/root is no longer readable. */
+        data object TreeInaccessible : AdoptionIndexResult
+    }
+
+    /**
+     * Index for [AdoptExistingFilesUseCase]. Internal mode (no SAF tree
+     * configured, the default) walks `filesDir/music`; SAF mode first
+     * validates the persisted read grant and that the root is still
+     * readable, so a grant lost in a device transfer surfaces as
+     * [AdoptionIndexResult.TreeInaccessible] instead of adopted=0.
+     */
+    suspend fun buildAdoptionIndex(): AdoptionIndexResult {
+        val treeUri = storagePreference.externalTreeUri.first()
+            ?: return AdoptionIndexResult.Ready(indexInternalFiles(musicDir), internal = true)
+        val granted = context.contentResolver.persistedUriPermissions.any {
+            it.uri == treeUri && it.isReadPermission
+        }
+        val root = if (granted) DocumentFile.fromTreeUri(context, treeUri) else null
+        if (root == null || !root.exists() || !root.canRead()) {
+            return AdoptionIndexResult.TreeInaccessible
+        }
+        return AdoptionIndexResult.Ready(indexDocumentTree(root), internal = false)
+    }
+
+    /** [resolveInIndex] against a [LibraryFileIndex]; same candidate rules. */
+    fun resolveInLibraryIndex(
+        index: LibraryFileIndex,
+        layout: LibraryLayout,
+        artist: String,
+        album: String?,
+        title: String,
+        playlistName: String? = null,
+    ): IndexedLibraryFile? = resolveInLibraryIndex(index, layout, artist, album, title, playlistName, KNOWN_AUDIO_FORMATS)
+
+
     /** Recursive worker behind [buildSafIndex]. Depth is directory nesting (≤4 in practice). */
     private fun indexTree(
         dir: DocumentFile,
@@ -583,6 +634,75 @@ class FileOrganizer @Inject constructor(
         // resolveInIndex's extension-probe when the caller doesn't
         // know the track's format ahead of time.
         private val KNOWN_AUDIO_FORMATS = listOf("opus", "m4a", "flac", "mp3", "ogg", "wav")
+
+        /** Walk [root] (internal library) into a [LibraryFileIndex]. */
+        internal fun indexInternalFiles(root: File): LibraryFileIndex {
+            val byDirKey = LinkedHashMap<String, MutableMap<String, IndexedLibraryFile>>()
+            val byFileName = HashMap<String, MutableList<IndexedLibraryFile>>()
+            if (root.isDirectory) {
+                root.walkTopDown().forEach { file ->
+                    if (!file.isFile) return@forEach
+                    val dirKey = file.parentFile
+                        ?.relativeToOrNull(root)?.path
+                        ?.replace(File.separatorChar, '/')
+                        ?.takeIf { it != "." } ?: ""
+                    val entry = IndexedLibraryFile(file.name, file.absolutePath, file.length())
+                    byDirKey.getOrPut(dirKey) { LinkedHashMap() }[file.name] = entry
+                    byFileName.getOrPut(file.name) { ArrayList(1) }.add(entry)
+                }
+            }
+            return LibraryFileIndex(byDirKey, byFileName)
+        }
+
+        /** Walk a SAF [root] into a [LibraryFileIndex] (paths are document URIs). */
+        internal fun indexDocumentTree(root: DocumentFile): LibraryFileIndex {
+            val byDirKey = LinkedHashMap<String, MutableMap<String, IndexedLibraryFile>>()
+            val byFileName = HashMap<String, MutableList<IndexedLibraryFile>>()
+            fun walk(dir: DocumentFile, dirKey: String) {
+                val files = byDirKey.getOrPut(dirKey) { LinkedHashMap() }
+                for (child in dir.listFiles()) {
+                    val name = child.name ?: continue
+                    if (child.isDirectory) {
+                        walk(child, if (dirKey.isEmpty()) name else "$dirKey/$name")
+                    } else if (child.isFile) {
+                        val entry = IndexedLibraryFile(name, child.uri.toString(), child.length())
+                        files[name] = entry
+                        byFileName.getOrPut(name) { ArrayList(1) }.add(entry)
+                    }
+                }
+            }
+            walk(root, "")
+            return LibraryFileIndex(byDirKey, byFileName)
+        }
+
+        internal fun resolveInLibraryIndex(
+            index: LibraryFileIndex,
+            layout: LibraryLayout,
+            artist: String,
+            album: String?,
+            title: String,
+            playlistName: String?,
+            formats: List<String>,
+        ): IndexedLibraryFile? {
+            val candidates = LibraryLayoutResolver.lookupCandidates(
+                layout, artist, album, title, playlistName, formats,
+            )
+            for (candidate in candidates) {
+                val filesByName = index.byDirKey[candidate.dirKey] ?: continue
+                for (name in candidate.candidateFileNames) {
+                    filesByName[name]?.let { return it }
+                }
+            }
+            // Same artist-qualified unique-name rule as resolveInIndex.
+            val prefix = LibraryLayoutResolver.artistSlug(artist) + "-"
+            for (candidate in candidates) {
+                for (name in candidate.candidateFileNames) {
+                    if (!name.startsWith(prefix)) continue
+                    index.byFileName[name]?.singleOrNull()?.let { return it }
+                }
+            }
+            return null
+        }
         // Highest `-N` a new file's name tries before the commit gives up.
         private const val MAX_COPY_NUMBER = 999
         // A temp download older than this is no attempt's any more; no download takes a day.
