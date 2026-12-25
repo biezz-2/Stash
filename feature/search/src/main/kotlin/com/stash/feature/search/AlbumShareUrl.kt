@@ -1,6 +1,6 @@
 package com.stash.feature.search
 
-import com.stash.core.data.album.AlbumSource
+import com.stash.data.ytmusic.model.AlbumSource
 
 /**
  * Builds a shareable https URL for an album or playlist on its source service,

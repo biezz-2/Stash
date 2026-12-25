@@ -1,6 +1,6 @@
 package com.stash.feature.search
 
-import com.stash.core.data.album.AlbumSource
+import com.stash.data.ytmusic.model.AlbumSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
