@@ -12,10 +12,14 @@ concurrency:
   group: codeql-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
+env:
+  TMPDIR: ${{ runner.temp }}
+
 jobs:
   analyze:
     name: Analyze
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, sg8, plugged-host]
+    timeout-minutes: 45
     permissions:
       security-events: write
       contents: read
@@ -24,10 +28,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Named, not detected: exactly the languages master's runs detected before Tuning added C++.
-      # Detection would now add c-cpp here too, traced through this job's Gradle build, which
-      # compiles the vendored Signalsmith headers four times over. Stash's own C++ gets its own
-      # job below instead, without a build and without third_party.
       - uses: github/codeql-action/init@v3
         with:
           languages: java-kotlin, javascript-typescript, python, actions
@@ -35,22 +35,19 @@ jobs:
       - name: Install NDK and CMake
         uses: ./.github/actions/setup-ndk
 
-      # The autobuild runs Gradle; CodeQL does not analyse Rust, so the Mornye library and the USB audio driver
-      # (core/usbaudio) are not built for it (the properties are read as -Pstash.mornye=skip -Pstash.usbaudio=skip).
       - uses: github/codeql-action/autobuild@v3
         env:
           GRADLE_OPTS: -Dorg.gradle.project.stash.mornye=skip -Dorg.gradle.project.stash.usbaudio=skip
 
       - uses: github/codeql-action/analyze@v3
+        with:
+          ram: 2048
+          threads: 2
 
-  # Stash's own C++: Tuning's JNI layer, its engine core and the core's host test. The vendored
-  # Signalsmith headers (core/media/src/main/cpp/third_party) are upstream's code and left out.
-  # Analysed from source (build-mode none), so no NDK or build is needed. paths-ignore can't leave
-  # headers out of C++ (they're compiled into the files that include them), so their results are
-  # dropped from the SARIF before it is uploaded.
   analyze-cpp:
     name: Analyze C++
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, sg8, plugged-host]
+    timeout-minutes: 45
     permissions:
       security-events: write
       contents: read
@@ -69,6 +66,8 @@ jobs:
           category: /language:c-cpp
           upload: failure-only
           output: sarif-results
+          ram: 2048
+          threads: 2
 
       - name: Leave out the vendored code's results
         run: |
